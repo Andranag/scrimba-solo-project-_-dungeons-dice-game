@@ -96,6 +96,11 @@ function updateNextStepMessage() {
     return;
   }
 
+  if (battleInProgress) {
+    nextStepMessage.textContent = 'Select a hero below to forfeit and pick a new one.';
+    return;
+  }
+
   nextStepMessage.textContent = '';
 }
 
@@ -239,6 +244,12 @@ async function resetBattle() {
 function renderHeroes() {
   heroesGrid.innerHTML = '';
   syncStatusPanelVisibility();
+
+  const battleActive =
+    Boolean(playerHero && computerHero) &&
+    Number(playerHp) > 0 &&
+    Number(computerHp) > 0;
+  heroesGrid.classList.toggle('cards-grid--battle', battleActive);
 
   const battleStarted = Boolean(playerHero && computerHero);
   renderBattleCard(playerSlot, playerHero, 'Select a hero below', playerHp, battleStarted

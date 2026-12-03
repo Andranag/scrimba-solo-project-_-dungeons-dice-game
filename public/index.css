@@ -648,6 +648,7 @@ button:disabled {
 }
 
 .monster-card {
+  position: relative;
   background: var(--surface-2);
   border: 1px solid #4b4b74;
   border-radius: 1rem;
@@ -658,6 +659,28 @@ button:disabled {
     transform 0.12s ease,
     box-shadow 0.12s ease,
     border-color 0.12s ease;
+}
+
+.cards-grid--battle .monster-card::after {
+  content: 'Forfeit';
+  position: absolute;
+  top: 0.45rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  padding: 0.18rem 0.55rem;
+  border-radius: 999px;
+  background: rgba(255, 107, 122, 0.92);
+  color: #1b0d10;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.cards-grid--battle .monster-card:hover {
+  border-color: var(--danger);
 }
 
 .monster-card:hover {
