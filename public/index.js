@@ -15,6 +15,11 @@ const playerSlot = document.querySelector('#player-slot');
 const computerSlot = document.querySelector('#computer-slot');
 const statusPanel = document.querySelector('#status-panel');
 const headerChooseMessage = document.querySelector('#header-choose-message');
+const statsBtn = document.querySelector('#stats-btn');
+const statsModal = document.querySelector('#stats-modal');
+const statsClose = document.querySelector('#stats-close');
+const statsSubtitle = document.querySelector('#stats-subtitle');
+const statsContent = document.querySelector('#stats-content');
 
 let heroes = [];
 let selectedHeroId = null;
@@ -381,6 +386,65 @@ resetBtn.addEventListener('click', async () => {
   } catch (error) {
     showStatusError(error);
   }
+});
+
+function runStatsHtml(label, run) {
+  if (!run) return `<p class="stats-empty">No ${label.toLowerCase()} yet.</p>`;
+  return `
+    <div class="stats-run">
+      <h3>${label}</h3>
+      <ul class="stats-list">
+        <li><span>Battles</span><strong>${run.totalBattles}</strong></li>
+        <li><span>Wins</span><strong>${run.wins}</strong></li>
+        <li><span>Losses</span><strong>${run.losses}</strong></li>
+        <li><span>Draws</span><strong>${run.draws}</strong></li>
+      </ul>
+    </div>
+  `;
+}
+
+async function openStats() {
+  statsModal.hidden = false;
+  statsContent.textContent = 'Loading…';
+  statsSubtitle.textContent = '';
+
+  try {
+    const data = await readJson(await fetch('/api/stats'), 'Failed to load stats.');
+    statsSubtitle.textContent = data.isGuest
+      ? `Stats for guest — register to keep your own record.`
+      : `Stats for ${data.name}`;
+
+    const t = data.totals;
+    statsContent.innerHTML = `
+      <div class="stats-run stats-run--alltime">
+        <h3>All time</h3>
+        <ul class="stats-list">
+          <li><span>Battles</span><strong>${t.totalBattles}</strong></li>
+          <li><span>Wins</span><strong>${t.wins}</strong></li>
+          <li><span>Losses</span><strong>${t.losses}</strong></li>
+          <li><span>Draws</span><strong>${t.draws}</strong></li>
+          <li><span>Runs</span><strong>${t.runs}</strong></li>
+        </ul>
+      </div>
+      ${runStatsHtml('Best run', data.bestRun)}
+      ${runStatsHtml('Current run', data.currentRun)}
+    `;
+  } catch (error) {
+    statsContent.textContent = error.message;
+  }
+}
+
+function closeStats() {
+  statsModal.hidden = true;
+}
+
+statsBtn.addEventListener('click', openStats);
+statsClose.addEventListener('click', closeStats);
+statsModal.addEventListener('click', (e) => {
+  if (e.target === statsModal) closeStats();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !statsModal.hidden) closeStats();
 });
 
 async function init() {
