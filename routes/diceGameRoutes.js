@@ -1,66 +1,88 @@
+import { Router } from 'express';
 import { createDiceGameEngine } from '../domain/diceGameEngine.js';
-import { heroes } from '../data/heroes.js';
-import { sendJson, readJsonBody } from './httpUtils.js';
+import { getAllHeroes } from '../db/heroes.js';
+import { createRun, updateRunStats } from '../db/runs.js';
 
-function getEngine(session) {
-  if (!session.engine) {
-    session.engine = createDiceGameEngine(heroes);
+const GUEST_USER_ID = 1;
+
+const heroes = await getAllHeroes();
+
+// One battle engine per browser session so concurrent players don't share state.
+const engines = new Map(); // sessionID -> engine
+
+function getEngine(req) {
+  let engine = engines.get(req.sessionID);
+  if (!engine) {
+    engine = createDiceGameEngine(heroes);
+    engines.set(req.sessionID, engine);
   }
-  return session.engine;
+  return engine;
 }
 
-function sendEngineError(res, result) {
-  sendJson(res, 400, { message: result.error });
+function getUserId(req) {
+  return req.session.userId || GUEST_USER_ID;
 }
 
-export async function handleDiceGameRequest(req, res, pathname, session) {
-  if (!pathname.startsWith('/api/')) return false;
-
-  const engine = getEngine(session);
-
-  if (pathname === '/api/heroes' && req.method === 'GET') {
-    sendJson(res, 200, { heroes: engine.getHeroes() });
-    return true;
+async function ensureRun(req) {
+  if (!req.session.runId) {
+    req.session.runId = await createRun(getUserId(req));
   }
-
-  if (pathname === '/api/battle/start' && req.method === 'POST') {
-    const body = await readJsonBody(req);
-    if (!body) {
-      sendJson(res, 400, { message: 'Invalid request body.' });
-      return true;
-    }
-
-    const result = engine.startBattle(body.heroId);
-    if (result.error) {
-      sendEngineError(res, result);
-      return true;
-    }
-
-    sendJson(res, 200, {
-      playerHero: result.playerHero,
-      computerHero: result.computerHero,
-      playerHp: result.playerHp,
-      computerHp: result.computerHp,
-    });
-    return true;
-  }
-
-  if (pathname === '/api/battle/round' && req.method === 'POST') {
-    const result = engine.playRound();
-    if (result.error) {
-      sendEngineError(res, result);
-      return true;
-    }
-
-    sendJson(res, 200, result);
-    return true;
-  }
-
-  if (pathname === '/api/battle/reset' && req.method === 'POST') {
-    engine.resetBattle();
-    sendJson(res, 200, { message: 'The dungeon has been reset.' });
-    return true;
-  }
-
-  return false;
+  return req.session.runId;
 }
+
+export const diceGameRouter = Router();
+
+diceGameRouter.get('/heroes', (req, res) => {
+  res.json({ heroes: getEngine(req).getHeroes() });
+});
+
+diceGameRouter.post('/battle/start', async (req, res) => {
+  const heroId = req.body?.heroId;
+  if (heroId === undefined || heroId === null || heroId === '') {
+    return res.status(400).json({ message: 'Hero ID is required' });
+  }
+
+  try {
+    await ensureRun(req);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ message: 'Failed to start run.' });
+  }
+
+  const engine = getEngine(req);
+  const result = engine.startBattle(heroId);
+  if (result.error) {
+    return res.status(400).json({ message: result.error });
+  }
+
+  res.json({
+    playerHero: result.playerHero,
+    computerHero: result.computerHero,
+    playerHp: result.playerHp,
+    computerHp: result.computerHp,
+    message: 'Battle started. Roll to attack!',
+  });
+});
+
+diceGameRouter.post('/battle/round', async (req, res) => {
+  const engine = getEngine(req);
+  const result = engine.playRound();
+  if (result.error) {
+    return res.status(400).json({ message: result.error });
+  }
+
+  if (result.outcome !== 'ongoing' && req.session.runId) {
+    try {
+      await updateRunStats(req.session.runId, result.outcome);
+    } catch (err) {
+      console.error(err);
+    }
+  }
+
+  res.json(result);
+});
+
+diceGameRouter.post('/battle/reset', (req, res) => {
+  getEngine(req).resetBattle();
+  res.json({ message: 'Battle reset.' });
+});

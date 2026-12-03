@@ -14,6 +14,13 @@ export function verifyPassword(password, salt, expectedHash) {
   return hash.length === expected.length && crypto.timingSafeEqual(hash, expected);
 }
 
-export function createSessionToken() {
-  return crypto.randomBytes(32).toString('hex');
+export function hashForStorage(password) {
+  const { salt, hash } = hashPassword(password);
+  return `${salt}:${hash}`;
+}
+
+export function verifyStoredPassword(password, stored) {
+  const [salt, hash] = String(stored).split(':');
+  if (!salt || !hash) return false;
+  return verifyPassword(password, salt, hash);
 }
