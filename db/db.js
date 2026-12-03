@@ -1,10 +1,10 @@
-import sqlite3 from 'sqlite3';
+import { createClient } from '@libsql/client';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { seedHeroes, ensureDemoUser } from './seed.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DB_PATH = path.join(__dirname, '..', 'data', 'game.db');
+const LOCAL_DB_PATH = path.join(__dirname, '..', 'data', 'game.db');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS heroes (
@@ -34,49 +34,41 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 `;
 
-let dbPromise = null;
+let clientPromise = null;
 
-function open() {
-  return new Promise((resolve, reject) => {
-    const db = new sqlite3.Database(DB_PATH, (err) => {
-      if (err) reject(err);
-      else resolve(db);
-    });
-  });
+function createDbClient() {
+  const url = process.env.TURSO_DATABASE_URL;
+  if (url) {
+    return createClient({ url, authToken: process.env.TURSO_AUTH_TOKEN });
+  }
+  const fileUrl = `file:${LOCAL_DB_PATH.replace(/\\/g, '/')}`;
+  return createClient({ url: fileUrl });
 }
 
 export function getDb() {
-  if (!dbPromise) {
-    dbPromise = (async () => {
-      const db = await open();
-      await new Promise((resolve, reject) => {
-        db.exec(SCHEMA, (err) => (err ? reject(err) : resolve()));
-      });
-      await seedHeroes(db);
-      await ensureDemoUser(db);
-      return db;
+  if (!clientPromise) {
+    clientPromise = (async () => {
+      const client = createDbClient();
+      await client.executeMultiple(SCHEMA);
+      await seedHeroes(client);
+      await ensureDemoUser(client);
+      return client;
     })();
   }
-  return dbPromise;
+  return clientPromise;
 }
 
-export function run(db, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.run(sql, params, function (err) {
-      if (err) reject(err);
-      else resolve({ lastID: this.lastID, changes: this.changes });
-    });
-  });
+export async function run(db, sql, params = []) {
+  const result = await db.execute({ sql, args: params });
+  return { lastID: Number(result.lastInsertRowid ?? 0), changes: result.rowsAffected };
 }
 
-export function get(db, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
-  });
+export async function get(db, sql, params = []) {
+  const result = await db.execute({ sql, args: params });
+  return result.rows[0] ?? null;
 }
 
-export function all(db, sql, params = []) {
-  return new Promise((resolve, reject) => {
-    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows)));
-  });
+export async function all(db, sql, params = []) {
+  const result = await db.execute({ sql, args: params });
+  return result.rows;
 }
